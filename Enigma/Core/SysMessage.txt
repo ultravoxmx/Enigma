@@ -1,0 +1,9 @@
+﻿// using System;
+
+// namespace Enigma.Core
+// {
+    /// <summary>
+    /// Rappresenta un messaggio di sistema inviato tramite broadcast ai processi del Kernel.
+    /// </summary>
+//     public record SysMessage(int SenderPid, int MsgType, object Payload);
+// }

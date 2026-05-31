@@ -1,0 +1,10 @@
+﻿@page "/"
+@using Enigma.Compiler
+@using Enigma.Runtime
+@inject IJSRuntime JS
+<h3>TPS: @_tps.ToString("0")</h3>
+<canvas id="enigmaCanvas"
+        width="720"
+        height="640">
+</canvas>
+

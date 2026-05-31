@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Enigma.Desktop/Enigma.Desktop.csproj" Id="92262eef-143f-4669-807f-39ad9f869677" />
+  <Project Path="Enigma.Web/Enigma.Web.csproj" Id="08b2380e-3cc7-40a4-bba3-2b08b71cc8d2" />
+  <Project Path="Enigma/Enigma.csproj" />
+</Solution>
