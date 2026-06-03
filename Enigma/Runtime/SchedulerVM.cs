@@ -8,6 +8,8 @@ namespace Enigma.Runtime;
 
 public class SchedulerVM
 {
+    private readonly HttpClient? _httpClient;
+    private readonly WindowManager _windowManager = new();
     private readonly List<VMProcess> _processes = new();
     private readonly List<VMWindow> _globalWindows = new();
     private readonly IRenderer _renderer;
@@ -25,10 +27,14 @@ public class SchedulerVM
     private FileSystemWatcher? _kernelWatcher;
     // In SchedulerVM.cs -> Proprietà di stato del Drag and Drop da inserire nella classe
     private VMWindow _draggedWindow = null;
+    private VMWindow _resizedWindow = null;
+    private VMButton? _pressedButton;
+    private VMWindow? _pressedButtonWindow;
+
     private int _dragOffsetX = 0;
     private int _dragOffsetY = 0;
     // In SchedulerVM.cs -> Variabili di stato per il ridimensionamento
-    private VMWindow _resizedWindow = null;
+
     private bool _wasLeftPressed;
     private bool _desktopDirty = true;
     private VMProcess? _exclusiveProcess;
@@ -36,20 +42,20 @@ public class SchedulerVM
     private int _pendingExclusivePid = -1;
     private readonly bool _isWeb;
 
-    public SchedulerVM(
-    IRenderer renderer,
-    IInput input,
-    bool isWeb = true)
-    {
-        _renderer = renderer;
-        _input = input;
-        _isWeb = isWeb;
+    //public SchedulerVM(
+    //IRenderer renderer,
+    //IInput input,
+    //bool isWeb = true)
+    //{
+    //    _renderer = renderer;
+    //    _input = input;
+    //    _isWeb = isWeb;
 
-        _compositor =
-            new DesktopCompositor(
-                CanvasWidth,
-                CanvasHeight);
-    }
+    //    _compositor =
+    //        new DesktopCompositor(
+    //            CanvasWidth,
+    //            CanvasHeight);
+    //}
 
     public SchedulerVM()
     {
@@ -73,16 +79,22 @@ public class SchedulerVM
                 CanvasWidth,
                 CanvasHeight);
     }
-    //public SchedulerVM( IRenderer renderer, IInput input)
-    //{
-    //    _renderer = renderer;
-    //    _input = input;
+    public SchedulerVM(
+        IRenderer renderer,
+        IInput input,
+        HttpClient? httpClient = null,
+        bool isWeb = true)
+    {
+        _renderer = renderer;
+        _input = input;
+        _isWeb = isWeb;
+        _httpClient = httpClient;
 
-    //    _compositor =
-    //        new DesktopCompositor(
-    //            CanvasWidth,
-    //            CanvasHeight);
-    //}
+        _compositor =
+            new DesktopCompositor(
+                CanvasWidth,
+                CanvasHeight);
+    }
 
     // ==========================================
     /// <summary>
@@ -124,9 +136,80 @@ public class SchedulerVM
             LogKernelMessage(
                 "[OS KERNEL] Avvio ambiente Web.");
         }
+
+        _ = LoadBootScriptAsync();
     }
 
-    public void Tick(int instructionsPerSlice = 10)
+    private async Task LoadBootScriptAsync()
+    {
+        try
+        {
+            int pid =
+                await LoadEngScriptAsync("system/boot.eng");
+
+            LogKernelMessage(
+                $"[KERNEL] boot.eng avviato (PID {pid})");
+        }
+        catch (Exception ex)
+        {
+            LogKernelMessage(
+                $"[KERNEL] Errore boot.eng: {ex.Message}");
+        }
+    }
+
+    private async Task<int> LoadEngScriptAsync(
+    string scriptPath)
+    {
+        string source;
+
+        if (_isWeb)
+        {
+            if (_httpClient == null)
+                throw new Exception(
+                    "HttpClient non configurato.");
+
+            source =
+                await _httpClient.GetStringAsync(
+                    scriptPath);
+        }
+        else
+        {
+            string fullPath =
+                Path.Combine(
+                    AppDomain.CurrentDomain.BaseDirectory,
+                    scriptPath);
+
+            if (!File.Exists(fullPath))
+                throw new FileNotFoundException(
+                    fullPath);
+
+            source =
+                File.ReadAllText(
+                    fullPath);
+        }
+
+        var lexer =
+            new Lexer(source);
+
+        var parser =
+            new Parser(
+                lexer.Tokenize());
+
+        var ast =
+            parser.Parse();
+
+        byte[] bin =
+            new BytecodeCompiler()
+                .CompileProject(ast);
+
+        return LoadScript(
+            Path.GetFileNameWithoutExtension(
+                scriptPath),
+            bin);
+    }
+
+
+    public void Tick(int instructionsPerSlice = 2500)
     {
         if (!_initialized)
             Start();
@@ -206,34 +289,91 @@ public class SchedulerVM
                             for (int i = _globalWindows.Count - 1; i >= 0; i--)
                             {
                                 var win = _globalWindows[i];
+                                int clientOffsetX = win.DrawBorder ? 1 : 0;
+                                int clientOffsetY = win.DrawBorder ? 1 : 0;
 
                                 // In modalità esclusiva interagisci solo con la finestra del processo esclusivo
                                 if (_exclusiveProcess != null && win.OwnerPid != _exclusiveProcess.Id)
                                     continue;
 
-                                if (win.IsCloseButtonClick(mouseX, mouseY)) { windowToClose = win; break; }
+                                if (win.CanClose &&
+                                    win.IsCloseButtonClick(mouseX, mouseY))
+                                {
+                                    windowToClose = win;
+                                    break;
+                                }
 
                                 // In modalità esclusiva blocca maximize, drag e resize
                                 if (_exclusiveProcess != null) continue;
 
-                                if (win.IsMaximizeButtonClick(mouseX, mouseY)) { windowToMaximize = win; break; }
+                                if (win.CanMaximize && win.IsMaximizeButtonClick(mouseX, mouseY))
+                                {
+                                    windowToMaximize = win;
+                                    break;
+                                }
 
-                                if (win.IsResizeCornerClick(mouseX, mouseY))
+                                if (win.CanResize &&
+                                    win.IsResizeCornerClick(mouseX, mouseY))
                                 {
                                     windowToFocus = win;
                                     _resizedWindow = win;
                                     break;
                                 }
 
-                                if (win.IsTitleBarClick(mouseX, mouseY)) { windowToFocus = win; _draggedWindow = win; _dragOffsetX = mouseX - win.X; _dragOffsetY = mouseY - win.Y; break; }
-                                if (win.ContainsPoint(mouseX, mouseY)) { windowToFocus = win; break; }
+                                if (win.CanMove &&
+                                    win.IsTitleBarClick(mouseX, mouseY))
+                                {
+                                    windowToFocus = win;
+
+                                    _draggedWindow = win;
+
+                                    _dragOffsetX = mouseX - win.X;
+                                    _dragOffsetY = mouseY - win.Y;
+
+                                    break;
+                                }
+
+                                if (win.ContainsPoint(mouseX, mouseY))
+                                {
+                                    windowToFocus = win;
+
+                                    int localX = mouseX - win.X - clientOffsetX;
+
+                                    int localY = mouseY - win.Y - clientOffsetY;
+
+                                    foreach (var button in win.Buttons)
+                                    {
+                                        if (button.Contains(
+                                            localX,
+                                            localY))
+                                        {
+                                            button.IsPressed = true;
+
+                                            _pressedButton = button;
+                                            _pressedButtonWindow = win;
+                                            _desktopDirty = true;
+
+                                            Console.WriteLine(
+                                                $"BUTTON DOWN: {button.Text}");
+                                        }
+                                    }
+
+                                    break;
+                                }
                             }
 
                             if (windowToClose != null) CloseWindowAndKillProcess(windowToClose.Id);
                             else if (windowToMaximize != null) { windowToMaximize.ToggleMaximize(CanvasWidth, CanvasHeight); _globalWindows.Remove(windowToMaximize); _globalWindows.Add(windowToMaximize); }
-                            else if (windowToFocus != null)
+                            else if (windowToFocus != null && windowToFocus.CanReceiveFocus)
                             {
-                                _globalWindows.Remove(windowToFocus); _globalWindows.Add(windowToFocus);
+                                _globalWindows.Remove(windowToFocus);
+                                _globalWindows.Add(windowToFocus);
+
+                                SendWindowMessage(
+                                    windowToFocus.OwnerPid,
+                                    WindowMessageType.WindowFocus,
+                                    null,
+                                    windowToFocus.Id);
                             }
                         }
                     }
@@ -241,6 +381,47 @@ public class SchedulerVM
             }
             else
             {
+                if (_pressedButton != null &&
+                    _pressedButtonWindow != null)
+                {
+                    int clientOffsetX =
+                        _pressedButtonWindow.DrawBorder ? 1 : 0;
+
+                    int clientOffsetY =
+                        _pressedButtonWindow.DrawBorder ? 1 : 0;
+
+                    int localX =
+                        mouseX -
+                        _pressedButtonWindow.X -
+                        clientOffsetX;
+
+                    int localY =
+                        mouseY -
+                        _pressedButtonWindow.Y -
+                        clientOffsetY;
+
+                    bool validClick =
+                        _pressedButton.Contains(
+                            localX,
+                            localY);
+
+                    _pressedButton.IsPressed = false;
+
+                    _desktopDirty = true;
+
+                    if (validClick)
+                    {
+                        SendWindowMessage(
+                            _pressedButtonWindow.OwnerPid,
+                            WindowMessageType.ButtonClick,
+                            _pressedButton.Id,
+                            _pressedButtonWindow.Id);
+                    }
+
+                    _pressedButton = null;
+                    _pressedButtonWindow = null;
+                }
+
                 // SE IL TASTO VIENE RILASCIATO, RESETTA TUTTI GLI STATI DI MOVIMENTO E RESIZE
                 _draggedWindow = null;
                 _resizedWindow = null;
@@ -292,21 +473,46 @@ public class SchedulerVM
             {
                 _p = p;
 
-                if (p.State == ProcessState.Terminated) continue;
+                if (p.State == ProcessState.Terminated)
+                    continue;
 
+                //
+                // CONSEGNA SEMPRE I MESSAGGI
+                // ANCHE SE IL PROCESSO È IN SLEEP
+                //
+                DispatchPendingMessages(p);
+
+                DispatchWindowMessages(p);
+
+                //
+                // GESTIONE SLEEP
+                //
                 if (p.State == ProcessState.Suspended)
                 {
-                    if (currentTick >= p.WakeUpTick) p.State = ProcessState.Ready;
-                    else { activeProcessesLeft = true; continue; }
+                    if (currentTick >= p.WakeUpTick)
+                    {
+                        p.State = ProcessState.Ready;
+                    }
+                    else
+                    {
+                        activeProcessesLeft = true;
+
+                        // Se siamo ancora in sleep,
+                        // non eseguire il timeslice.
+                        continue;
+                    }
                 }
 
                 activeProcessesLeft = true;
+
                 p.State = ProcessState.Running;
 
-                DispatchPendingMessages(p);
-                ExecuteTimeSlice(p, instructionsPerSlice);
+                ExecuteTimeSlice(
+                    p,
+                    instructionsPerSlice);
 
-                if (p.State == ProcessState.Running) p.State = ProcessState.Ready;
+                if (p.State == ProcessState.Running)
+                    p.State = ProcessState.Ready;
             }
 
             lock (_processes)
@@ -340,10 +546,88 @@ public class SchedulerVM
         }
         catch (Exception ex)
         {
-            if (_p != null) _p.State = ProcessState.Terminated;
+            Console.WriteLine("=================================");
+            Console.WriteLine(ex);
+            Console.WriteLine("PID=" + (_p?.Id ?? -1));
+            Console.WriteLine("PROCESS=" + (_p?.Name ?? "NULL"));
+            Console.WriteLine("=================================");
+
+            if (_p != null)
+                _p.State = ProcessState.Terminated;
+
+            throw;
         }
     }
 
+    private void DispatchWindowMessages(VMProcess p)
+    {
+        if (!p.MethodTable.TryGetValue(
+            "OnWindowMessage",
+            out var methodInfo))
+            return;
+
+        if (!p.TryDequeueWindowMessage(
+            out var msg))
+            return;
+
+        p.CallStack.Push(
+            new ActivationFrame(
+                p.PC,
+                p.Locals,
+                p.SP
+            )
+        );
+
+        var locals = new object[1024];
+
+        locals[0] = msg!.SenderWindowId;
+        locals[1] = (int)msg.Type;
+        locals[2] = msg.Payload;
+
+        p.Locals = locals;
+
+        p.PC = methodInfo.Address;
+
+        // Se il processo era addormentato,
+        // lo risvegliamo immediatamente
+        if (p.State == ProcessState.Suspended)
+        {
+            p.State = ProcessState.Ready;
+        }
+    }
+
+    private void InvokeWindowMessageHandler(
+    VMProcess process,
+    WindowMessage msg)
+    {
+        Console.WriteLine(
+            $"[GUI] PID={process.Id} TYPE={msg.Type}");
+    }
+    public void SendWindowMessage(
+    int processId,
+    WindowMessageType type,
+    object? payload = null,
+    int senderWindowId = 0)
+    {
+        lock (_processes)
+        {
+            var process =
+                _processes.FirstOrDefault(
+                    p => p.Id == processId);
+
+            if (process == null)
+                return;
+
+            process.EnqueueWindowMessage(
+                new WindowMessage
+                {
+                    SenderWindowId = senderWindowId,
+                    TargetProcessId = processId,
+                    Type = type,
+                    Payload = payload
+                });
+        }
+    }
     public void Stop()
     {
         _kernelWatcher?.Dispose();
@@ -434,12 +718,19 @@ public class SchedulerVM
 
             _globalWindows.Remove(targetWin);
 
+            _desktopDirty = true;
+
             lock (_processes)
             {
-                var process = _processes.Find(p => p.Id == ownerPid);
+                var process = _processes.Find(
+                    p => p.Id == ownerPid);
+
                 if (process != null)
                 {
-                    process.State = ProcessState.Terminated;
+                    process.State =
+                        ProcessState.Terminated;
+
+                    _desktopDirty = true;
 
                     LogKernelMessage(
                         $"[OS KERNEL] Task '{process.Name}' (PID: {process.Id}) terminato.");
@@ -554,6 +845,8 @@ public class SchedulerVM
     {
         var process = CreateProcessFromBytes(name, binaryFile);
         lock (_processes) { _processes.Add(process); }
+
+        Console.WriteLine($"PROCESS CREATED: {name}");
         return process.Id;
     }
     private VMProcess CreateProcessFromBytes(string name, byte[] binaryFile)
@@ -648,6 +941,7 @@ public class SchedulerVM
             p.PC = methodInfo.Address;
         }
     }
+
     private void BroadcastSystemMessage(SysMessage msg)
     {
         List<VMProcess> snapshot;
@@ -738,8 +1032,6 @@ public class SchedulerVM
                                 }
 
                             //
-                            // SysCall.GetProcessPID(index)
-                            //
                             case SysCall.GetProcessPID:
                                 {
                                     int index =
@@ -755,7 +1047,39 @@ public class SchedulerVM
 
                                     break;
                                 }
+                            case SysCall.SetDesktop:
+                                {
+                                    int winId =
+                                        Convert.ToInt32(
+                                            p.Stack[--p.SP]);
 
+                                    lock (_globalWindows)
+                                    {
+                                        var win =
+                                            _globalWindows.FirstOrDefault(
+                                                w => w.Id == winId);
+
+                                        if (win != null)
+                                        {
+                                            win.Layer =
+                                                WindowLayerType.Desktop;
+
+                                            win.DrawBorder = false;
+
+                                            win.CanMove = false;
+
+                                            win.CanResize = false;
+
+                                            win.CanClose = false;
+
+                                            win.CanMaximize = false;
+
+                                            win.CanReceiveFocus = false;
+                                        }
+                                    }
+
+                                    break;
+                                }
                             //
                             // SysCall.GetProcessName(index)
                             //
@@ -886,44 +1210,33 @@ public class SchedulerVM
                         BroadcastSystemMessage(message);
                         break;
                     }
-                // In SchedulerVM.cs -> switch(op) del metodo ExecuteTimeSlice
                 case OpCode.Spawn:
                     {
-                        // 1. Preleva il percorso del file .eng dallo stack del processo chiamante
-                        string relativePath = p.Stack[--p.SP].ToString();
+                        string scriptPath =
+                            p.Stack[--p.SP]
+                                ?.ToString()
+                            ?? "";
 
-                        // Per sicurezza, verifichiamo se il file binario compilato esiste sul disco fisso
-                        if (File.Exists(relativePath))
-                        {
-                            try
+                        _ = Task.Run( async () =>
                             {
-                                // 2. Legge i byte reali del file da Hard Disk
-                                byte[] childBinaryData = File.ReadAllBytes(relativePath);
-                                string taskName = Path.GetFileNameWithoutExtension(relativePath);
-
-                                // 3. Genera ed inietta il nuovo processo nello Scheduler attivo al volo!
-                                var newChildProcess = CreateProcessFromBytes(taskName, childBinaryData);
-
-                                lock (_processes)
+                                try
                                 {
-                                    _processes.Add(newChildProcess);
+                                    int pid =
+                                        await LoadEngScriptAsync(
+                                            scriptPath);
+
+                                    Console.WriteLine(
+                                        $"[SPAWN] {scriptPath} PID={pid}");
                                 }
-                            }
-                            catch (Exception ex)
-                            {
-                                // Se il file è corrotto, per evitare il crash dell'intero Kernel, stampiamo l'errore nel footer
-                                //Console.SetCursorPosition(0, 24);
-                                Console.WriteLine($"[KERNEL ERRORE] Impossibile spawnare {relativePath}: {ex.Message}");
-                            }
-                        }
-                        else
-                        {
-                            //Console.SetCursorPosition(0, 24);
-                            Console.WriteLine($"[KERNEL ERRORE] File per lo Spawn non trovato: {relativePath}");
-                        }
+                                catch (Exception ex)
+                                {
+                                    Console.WriteLine(
+                                        $"[SPAWN ERROR] {scriptPath}: {ex.Message}");
+                                }
+                            });
+
                         break;
                     }
-
                 // All'interno dello switch (op) del metodo ExecuteTimeSlice in SchedulerVM.cs
 
                 case OpCode.ScreenCreate:
@@ -956,7 +1269,55 @@ public class SchedulerVM
                         break;
                     }
 
-                // In SchedulerVM.cs -> dentro lo switch(op) di ExecuteTimeSlice
+                case OpCode.ButtonCreate:
+                    {
+                        Console.WriteLine("BUTTON OPCODE");
+
+                        string text = (string)p.Stack[--p.SP];
+
+                        int y =
+                            Convert.ToInt32(
+                                p.Stack[--p.SP]);
+
+                        int x =
+                            Convert.ToInt32(
+                                p.Stack[--p.SP]);
+
+                        int winId =
+                            Convert.ToInt32(
+                                p.Stack[--p.SP]);
+
+                        lock (_globalWindows)
+                        {
+                            var window =
+                                _globalWindows.FirstOrDefault(
+                                    w => w.Id == winId);
+
+                            if (window != null)
+                            {
+                                int buttonId =
+                                    window.AddButton(
+                                        x,
+                                        y,
+                                        text);
+
+                                p.Stack[p.SP++] =
+                                    buttonId;
+
+                                Console.WriteLine(
+                                    $"BUTTON CREATED: {text}");
+                            }
+                            else
+                            {
+                                p.Stack[p.SP++] = -1;
+
+                                Console.WriteLine(
+                                    $"WINDOW {winId} NOT FOUND");
+                            }
+                        }
+
+                        break;
+                    }
 
                 // =================================================================
                 // CORREZIONE DEFINITIVA PER Caratteri Speciali, Bordi e Titoli UTF-8
@@ -1012,16 +1373,6 @@ public class SchedulerVM
                         }
                         break;
                     }
-
-                // Assicurati che anche l'OpCode o la funzione che imposta il titolo usi la stessa logica
-                // Se hai un'istruzione nativa o un OpCode dedicato al titolo (es. titleScreen):
-                // case OpCode.ScreenTitle: 
-                // {
-                //     string nuovoTitolo = p.Stack[--p.SP].ToString();
-                //     var window = _globalWindows.Find(w => w.Handle == handle);
-                //     if (window != null) window.Title = nuovoTitolo; // Mantiene la stringa intatta
-                //     break;
-                // }
 
                 case OpCode.ScreenSetTitle:
                     {
@@ -1088,8 +1439,20 @@ public class SchedulerVM
                     {
                         object b = p.Stack[--p.SP];
                         object a = p.Stack[--p.SP];
-                        if (a is string || b is string) p.Stack[p.SP++] = a.ToString() + b.ToString();
-                        else p.Stack[p.SP++] = (int)a + (int)b;
+
+                        if (a is string || b is string || a == null || b == null)
+                        {
+                            string sa = a?.ToString() ?? "";
+                            string sb = b?.ToString() ?? "";
+
+                            p.Stack[p.SP++] = sa + sb;
+                        }
+                        else
+                        {
+                            p.Stack[p.SP++] =
+                                Convert.ToInt32(a) +
+                                Convert.ToInt32(b);
+                        }
                         break;
                     }
 
@@ -1259,6 +1622,58 @@ public class SchedulerVM
             }
         }
     }
+
+    //private async Task<int> LoadEngScriptAsync(
+    //string scriptPath)
+    //{
+    //    string source;
+
+    //    if (_isWeb)
+    //    {
+    //        if (_httpClient == null)
+    //            throw new Exception(
+    //                "HttpClient non configurato.");
+
+    //        source =
+    //            await _httpClient.GetStringAsync(
+    //                scriptPath);
+    //    }
+    //    else
+    //    {
+    //        string fullPath =
+    //            Path.Combine(
+    //                AppDomain.CurrentDomain.BaseDirectory,
+    //                scriptPath);
+
+    //        if (!File.Exists(fullPath))
+    //            throw new FileNotFoundException(
+    //                fullPath);
+
+    //        source =
+    //            File.ReadAllText(
+    //                fullPath);
+    //    }
+
+    //    var lexer =
+    //        new Lexer(source);
+
+    //    var parser =
+    //        new Parser(
+    //            lexer.Tokenize());
+
+    //    var ast =
+    //        parser.Parse();
+
+    //    byte[] bin =
+    //        new BytecodeCompiler()
+    //            .CompileProject(ast);
+
+    //    return LoadScript(
+    //        Path.GetFileNameWithoutExtension(
+    //            scriptPath),
+    //        bin);
+    //}
+
     private EnigmaColor AnsiToEnigmaColor(string code)
     {
         return code switch

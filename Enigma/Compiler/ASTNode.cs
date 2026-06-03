@@ -25,3 +25,8 @@ public record SysMessage(int SenderPid, int MsgType, object Payload);
 public record SysBroadcastNode(ASTNode MsgTypeExpr, ASTNode PayloadExpr) : ASTNode;
 public record GlobalVarDeclNode(string Name, ASTNode Expression) : ASTNode;
 public record ClearScreenNode(ASTNode? FillChar) : ASTNode;
+public record ButtonCreateNode(
+    ASTNode WindowHandle,
+    ASTNode X,
+    ASTNode Y,
+    ASTNode Text) : ASTNode;

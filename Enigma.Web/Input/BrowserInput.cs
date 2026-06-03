@@ -9,7 +9,8 @@ public sealed class BrowserInput : IInput
     private readonly IJSRuntime _js;
     private int _mouseX, _mouseY;
     private bool _leftButton;
-
+    private readonly Queue<ConsoleKeyInfo> _keys = new();
+    private ConsoleKeyInfo? _pendingKey;
     public BrowserInput(IJSRuntime js)
     {
         _js = js;
@@ -22,13 +23,35 @@ public sealed class BrowserInput : IInput
         _leftButton = BrowserMouse.LeftButton;
     }
 
+    public bool KeyAvailable()
+    {
+        if (_pendingKey != null)
+            return true;
+
+        if (BrowserKeyboard.TryDequeue(
+            out var key))
+        {
+            _pendingKey = key;
+            return true;
+        }
+
+        return false;
+    }
+
+    public ConsoleKeyInfo ReadKey(bool intercept)
+    {
+        var key = _pendingKey ?? default;
+
+        _pendingKey = null;
+
+        return key;
+    }
+
     public int MouseX => _mouseX;
     public int MouseY => _mouseY;
     public bool LeftButton => _leftButton;
 
     // Gli altri metodi rimangono uguali...
-    public bool KeyAvailable() => false;
-    public ConsoleKeyInfo ReadKey(bool intercept) => default;
 
     private class MouseState
     {

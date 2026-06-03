@@ -308,6 +308,46 @@ public class Parser
             Consume(TokenType.CloseParen, "Attesa ')' di chiusura.");
             return new ScreenCreateNode(x, y, w, h);
         }
+        if (Match(TokenType.Button))
+        {
+            Consume(
+                TokenType.OpenParen,
+                "Attesa '(' dopo button.");
+
+            var handle =
+                ParseExpression();
+
+            Consume(
+                TokenType.Comma,
+                "Attesa ','.");
+
+            var x =
+                ParseExpression();
+
+            Consume(
+                TokenType.Comma,
+                "Attesa ','.");
+
+            var y =
+                ParseExpression();
+
+            Consume(
+                TokenType.Comma,
+                "Attesa ','.");
+
+            var text =
+                ParseExpression();
+
+            Consume(
+                TokenType.CloseParen,
+                "Attesa ')'.");
+
+            return new ButtonCreateNode(
+                handle,
+                x,
+                y,
+                text);
+        }
         if (Match(TokenType.ColorScreen))
         {
             Consume(TokenType.OpenParen, "Attesa '(' dopo colorScreen.");

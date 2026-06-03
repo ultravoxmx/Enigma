@@ -9,7 +9,7 @@ public enum TokenType
     PlusPlus, MinusMinus,
     EqualEqual, Greater, Less,
     OpenBrace, CloseBrace, OpenParen, CloseParen, SemiColon, Comma, // <--- Aggiunto Comma (,)
-    Screen, WriteScreen, FlushScreen, ColorScreen, TitleScreen,Service, Spawn, SysBroadcast, Global, ClearScreen, EOF
+    Screen, WriteScreen, FlushScreen, ColorScreen, TitleScreen,Service, Spawn, SysBroadcast, Global, ClearScreen, Button, EOF
 }
 
 // Nodi AST aggiuntivi
@@ -131,6 +131,7 @@ public class Lexer
                     "sysBroadcast" => TokenType.SysBroadcast, // <-- AGGIUNGI QUESTO
                     "global" => TokenType.Global, // <-- AGGIUNGI QUESTO
                     "clearScreen" => TokenType.ClearScreen, // <-- AGGIUNGI QUESTO
+                    "button" => TokenType.Button, // <-- AGGIUNGI QUESTO
                     _ => TokenType.Identifier
                 };
                 tokens.Add(new Token(type, ident, _line));

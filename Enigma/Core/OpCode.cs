@@ -42,7 +42,7 @@ public enum OpCode : byte
     StoreGlobal     = 0x06,
     ClearScreen     = 0x051,
     SysCall         = 0x052,
-
+    ButtonCreate    = 0x053,
     // NUOVO OPCODE DEL KERNEL
     Spawn           = 0xB0  // Carica ed esegue un nuovo file binario al volo (1 parametro: percorso file)
 

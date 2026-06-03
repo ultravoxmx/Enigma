@@ -1,0 +1,13 @@
+﻿let win = screen(2, 2, 20, 4); 
+colorScreen(win, 6); 
+titleScreen(win, "Timer"); 
+let s = 1; 
+while(1) 
+{ 
+	writeScreen(win, 1, 1, "CONTO"); 
+	writeScreen(win, 1, 2, "Sec:");
+	writeScreen(win, 6, 2, s); 
+	flushScreen(); 
+	sleep 100;
+	s++;
+}

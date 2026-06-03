@@ -1,5 +1,6 @@
 ﻿namespace Enigma.Runtime;
 
+using Enigma.Core;
 using Enigma.Graphics;
 // ==============================================
 /// <summary>
@@ -44,6 +45,20 @@ public class VMWindow
     public int PreviousWidth { get; set; }
     public int PreviousHeight { get; set; }
     public bool IsExclusiveFullscreen { get; set; }
+
+    public bool DrawBorder { get; set; } = true;
+
+    public bool CanReceiveFocus { get; set; } = true;
+
+    public bool CanMove { get; set; } = true;
+
+    public bool CanResize { get; set; } = true;
+
+    public bool CanClose { get; set; } = true;
+
+    private CharCell _cachedBackgroundCell;
+
+    public bool CanMaximize { get; set; } = true;
     // Backup per il ripristino dallo schermo intero
     private int _origX, _origY, _origWidth, _origHeight;
     public bool IsMaximized { get; private set; } = false;
@@ -53,7 +68,10 @@ public class VMWindow
     public EnigmaColor BackgroundColor { get; set; } = new EnigmaColor(0, 0, 128);
 
     private CharCell[,] _buffer;
-    public WindowLayerType Layer { get; set; } =  WindowLayerType.Normal;
+    public List<VMButton> Buttons { get; } = new();
+
+    private int _nextButtonId = 1;
+    public WindowLayerType Layer { get; set; } = WindowLayerType.Normal;
     public VMWindow(int id, int ownerPid, int x, int y, int width, int height)
     {
         Id = id; OwnerPid = ownerPid;
@@ -65,6 +83,18 @@ public class VMWindow
         // per evitare crash quando la finestra si espande
         _buffer = new CharCell[width, height];
         Clear();
+
+        _cachedBackgroundCell = new CharCell
+                                {
+                                    Char = ' ',
+                                    Foreground =
+                                        new EnigmaColor(
+                                            255,
+                                            255,
+                                            255),
+                                    Background =
+                                        BackgroundColor
+                                };
     }
 
     public int ClientX => X + 1;
@@ -92,6 +122,26 @@ public class VMWindow
         // e a sinistra dei pulsanti di controllo [M][X]
         return clickY == Y && clickX > X && clickX < btnStartX;
     }
+
+    public int AddButton(
+        int x,
+        int y,
+        string text)
+    {
+        var button =
+            new VMButton
+            {
+                Id = _nextButtonId++,
+                X = x,
+                Y = y,
+                Text = text
+            };
+
+        Buttons.Add(button);
+
+        return button.Id;
+    }
+
     public void Clear()
     {
         for (int i = 0; i < _buffer.GetLength(0); i++)
@@ -156,15 +206,20 @@ public class VMWindow
 
     public void RenderToGlobalCanvas(CharCell[,] canvas, int canvasWidth, int canvasHeight)
     {
+        int clientOffsetX = DrawBorder ? 1 : 0;
+        int clientOffsetY = DrawBorder ? 1 : 0;
+
         // --- Sfondo dell'area client ---
         for (int bx = 0; bx < Width; bx++)
         {
             for (int by = 0; by < Height; by++)
             {
-                int gx = X + 1 + bx;
-                int gy = Y + 1 + by;
+                int gx = X + clientOffsetX + bx;
+                int gy = Y + clientOffsetY + by;
                 if (gx < 0 || gy < 0 || gx >= canvasWidth || gy >= canvasHeight)
                     continue;
+
+
                 canvas[gx, gy] = new CharCell
                 {
                     Char = ' ',
@@ -179,8 +234,8 @@ public class VMWindow
         {
             for (int ly = 0; ly < Height; ly++)
             {
-                int gx = X + 1 + lx;
-                int gy = Y + 1 + ly;
+                int gx = X + clientOffsetX + lx;
+                int gy = Y + clientOffsetY + ly;
                 if (gx >= 0 && gx < canvasWidth && gy >= 0 && gy < canvasHeight)
                 {
                     CharCell cell = _buffer[lx, ly];
@@ -190,8 +245,56 @@ public class VMWindow
             }
         }
 
+        #region BUTTON RENDERING
+        foreach (var button in Buttons)
+        {
+            string text =
+                "[ " +
+                button.Text +
+                " ]";
+
+            for (int i = 0;
+                 i < text.Length;
+                 i++)
+            {
+                int gx =
+                    X + clientOffsetX +
+                    button.X +
+                    i;
+
+                int gy =
+                    Y + clientOffsetY +
+                    button.Y;
+
+                if (gx < 0 ||
+                    gy < 0 ||
+                    gx >= canvasWidth ||
+                    gy >= canvasHeight)
+                    continue;
+                canvas[gx, gy] =
+    new CharCell
+    {
+        Char = text[i],
+
+
+        Foreground =
+                    new EnigmaColor(
+                        255,
+                        255,
+                        255),
+
+        Background =
+            button.IsPressed
+                ? button.PressedColor
+                : button.BackgroundColor
+    };
+            }
+        }
+        #endregion
+
         // --- Bordi e titlebar sempre visibili ---
-        DrawBorders(canvas, canvasWidth, canvasHeight);
+        if (DrawBorder)
+            DrawBorders(canvas, canvasWidth, canvasHeight);
     }
 
     public void ResizeBuffer(

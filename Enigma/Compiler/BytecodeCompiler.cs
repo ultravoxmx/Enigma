@@ -227,16 +227,23 @@ public class BytecodeCompiler
             CompileExpression(returnNode.Expression);
             _codeWriter.Write((byte)OpCode.Return);
         }
-        //else if (node is VarDeclNode varDecl)
-        //{
-        //    CompileExpression(varDecl.Expression);
-        //    if (!_localVariables.ContainsKey(varDecl.Name)) _localVariables[varDecl.Name] = _nextLocalId++;
-        //    _codeWriter.Write((byte)OpCode.StoreLocal);
-        //    _codeWriter.Write(_localVariables[varDecl.Name]);
-        //}
-        // In CompileExpression → VariableNode
+        else if (node is ButtonCreateNode bc)
+        {
+            CompileExpression(
+                bc.WindowHandle);
 
+            CompileExpression(
+                bc.X);
 
+            CompileExpression(
+                bc.Y);
+
+            CompileExpression(
+                bc.Text);
+
+            _codeWriter.Write(
+                (byte)OpCode.ButtonCreate);
+        }
         else if (node is VarDeclNode varDecl)
         {
             CompileExpression(varDecl.Expression);
@@ -396,6 +403,26 @@ public class BytecodeCompiler
             CompileExpression(sc.Height);
             _codeWriter.Write((byte)OpCode.ScreenCreate);
         }
+        else if (node is ButtonCreateNode bc)
+        {
+            Console.WriteLine(
+                "COMPILING BUTTON");
+
+            CompileExpression(
+                bc.WindowHandle);
+
+            CompileExpression(
+                bc.X);
+
+            CompileExpression(
+                bc.Y);
+
+            CompileExpression(
+                bc.Text);
+
+            _codeWriter.Write(
+                (byte)OpCode.ButtonCreate);
+        }
         else if (node is CallNode call)
         {
             //
@@ -416,6 +443,7 @@ public class BytecodeCompiler
                     "GetProcessName" => SysCall.GetProcessName,
                     "GetProcessState" => SysCall.GetProcessState,
                     "KillProcess" => SysCall.KillProcess,
+                    "SetDesktop" => SysCall.SetDesktop,
 
                     _ => throw new Exception(
                         $"SysCall sconosciuta: {sysName}")

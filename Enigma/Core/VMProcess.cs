@@ -1,4 +1,5 @@
 ﻿using Enigma.Compiler;
+using Enigma.Core;
 using System;
 using System.Collections.Generic;
 
@@ -33,10 +34,38 @@ public class VMProcess
     /// </summary>
     public bool IsBackgroundService { get; }
 
+    private readonly Queue<WindowMessage> _windowMessages = new();
+
     public VMProcess(int id, string name, byte[] code, object[] constantPool, Dictionary<string, (int, byte)> methodTable, int entryPoint, bool isService)
     {
         Id = id; Name = name; Code = code; ConstantPool = constantPool; MethodTable = methodTable;
         PC = entryPoint;
         IsBackgroundService = isService; // <--- REGISTRATO NEL KERNEL
+    }
+    /// <summary>
+    /// 
+    /// </summary>
+    /// <param name="message"></param>
+    public void EnqueueWindowMessage( WindowMessage message)
+    {
+        lock (_windowMessages)
+        {
+            _windowMessages.Enqueue(message);
+        }
+    }
+    public bool TryDequeueWindowMessage(
+        out WindowMessage? message)
+    {
+        lock (_windowMessages)
+        {
+            if (_windowMessages.Count > 0)
+            {
+                message = _windowMessages.Dequeue();
+                return true;
+            }
+        }
+
+        message = null;
+        return false;
     }
 }

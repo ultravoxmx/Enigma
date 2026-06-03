@@ -1,0 +1,59 @@
+﻿// =====================================================
+// ENIGMA DESKTOP
+// =====================================================
+
+global DesktopHandle = 0;
+global StartButton = 1;
+
+function OnWindowMessage(
+    senderWindow,
+    msgType,
+    payload)
+{
+    //
+    // ButtonClick
+    //
+    if(msgType == 1)
+    {
+        if(payload == StartButton)
+        {
+            spawn("system/timer.eng");
+        }
+    }
+}
+
+function Main()
+{
+    DesktopHandle =
+        screen(
+            0,
+            0,
+            90,
+            40);
+
+    titleScreen(
+        DesktopHandle,
+        "Enigma Desktop");
+
+    colorScreen(
+        DesktopHandle,
+        "94");
+
+    StartButton =
+        button(
+            DesktopHandle,
+            0,
+            39,
+            "ENIGMA OS");
+
+            SysCall.SetDesktop(DesktopHandle);
+
+    while(1)
+    {
+
+        //flushScreen();
+        sleep(10000);
+    }
+}
+
+Main();

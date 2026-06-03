@@ -1,4 +1,6 @@
-﻿namespace Enigma.Runtime;
+﻿using System.Diagnostics;
+
+namespace Enigma.Runtime;
 
 public class DesktopCompositor
 {
@@ -52,6 +54,8 @@ public class DesktopCompositor
 
     public void Compose(List<VMWindow> windows)
     {
+        var sw = Stopwatch.StartNew();
+
         _dirtyRects.Clear();
 
         Invalidate(
@@ -60,7 +64,14 @@ public class DesktopCompositor
             _width,
             _height);
 
+        sw.Restart();
+
         Clear();
+
+        Console.WriteLine(
+            $"CLEAR={sw.ElapsedMilliseconds}ms");
+
+        sw.Restart();
 
         if (ExclusiveWindow != null)
         {
@@ -69,12 +80,17 @@ public class DesktopCompositor
                 _width,
                 _height);
 
+            Console.WriteLine(
+                $"EXCLUSIVE={sw.ElapsedMilliseconds}ms");
+
             return;
         }
 
-        // Render windows in layer order
         foreach (WindowLayerType layer in Enum.GetValues<WindowLayerType>())
         {
+            long layerStart =
+                Environment.TickCount64;
+
             foreach (var window in windows)
             {
                 if (window.Layer != layer)
@@ -85,6 +101,9 @@ public class DesktopCompositor
                     _width,
                     _height);
             }
+
+            Console.WriteLine(
+                $"LAYER {layer} = {Environment.TickCount64 - layerStart}ms");
         }
     }
 

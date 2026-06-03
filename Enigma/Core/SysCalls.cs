@@ -12,6 +12,7 @@ namespace Enigma.Core
         GetProcessPID,
         GetProcessName,
         GetProcessState,
-        KillProcess
+        KillProcess,
+        SetDesktop
     }
 }
